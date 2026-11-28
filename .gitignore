@@ -1,0 +1,16 @@
+# Private values. Never commit these.
+.env
+.env.*
+!.env.example
+# Phase 1: add any env file QM generates that holds secrets (for example env.core) if deployment.md says it is private.
+
+# Fly.io and other local state
+.fly/
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Logs and system files
+*.log
+.DS_Store
