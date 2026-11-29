@@ -108,6 +108,7 @@ tests/
 Phase 1 adds the QM deployment directory created by `qm init`. QM's setup creates its own agent instructions folder; keep it exactly as generated and add its path here:
 
 - QM deployment directory: `deployment/` (created by `qm init`, QM CLI 0.1.18; run every `qm` command from inside it)
+- Local test copy: `deployment-local/` (QM docker target, created 28 Nov 2026 for an administrator-only test on Amen's Mac; see `docs/STATUS.md` for its commands). It is separate from `deployment/`, which stays the Fly deployment.
 - QM's generated agent instructions folder: `deployment/.codex/skills/deploy-qm/` (with `deployment/AGENTS.md`, QM's own notes for the directory)
 - QM's generated `deployment.md`: `deployment/deployment.md` (the Fly steps are in `deployment/.codex/skills/deploy-qm/references/fly.md`)
 - Skills (Phase 2): one folder per skill under `sandbox/skills/` in the deployment directory, each holding the `SKILL.md` from `docs/HANDOFF.md` Part 2 exactly as written. Each file stays under 15,000 characters.
