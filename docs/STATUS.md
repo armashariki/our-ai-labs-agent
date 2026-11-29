@@ -2,7 +2,90 @@
 
 Read this first. It says what is done, what is next and what is waiting on Amen. Update it at the end of every phase.
 
-Last updated: 28 Nov 2026, Phase 1 changed to a free local test copy on Amen's Mac. Done: Amen signed in and got a real reply.
+Last updated: 29 Nov 2026, Phase A (Gmail path) investigation done on branch `claude/copilot-phase-a`. Nothing built or connected yet; waiting on Amen's choice of route.
+
+## Phase A: Gmail path
+
+The plan changed on 29 Nov 2026 (full plan: https://claude.ai/artifact/9tGkMXsFRTZTa2NcXvtg48). For now Amen is the only user. Lab Partner becomes his private co-pilot for the family email in amen.mashariki@gmail.com: it reads only threads under one Gmail label plus meeting transcripts in one folder, says what each parent asked, suggests a reply and strategy, and tracks what is open. It never sends email; replies are saved as Gmail drafts that Amen sends himself. Parents join later.
+
+This session only investigated. No Google Cloud project or sign-in app was created, no account was connected, no QM setting was changed, nothing was spent and no email was sent.
+
+**Recommendation: build the small Gmail tool server in `gmail-tool/`**, offering only "list labeled threads", "read a thread" and "save a draft", with no send function. QM's Google connector cannot be limited to one label or to drafts, and it hands Gmail access to the agent's own computer.
+
+### What was checked, and how
+
+- QM's source code inside the running `qm-baltimore-lidar-core` container (`/app/src`, QM 0.1.18 core image), read only.
+- The data behind the Admin Connectors page at `localhost:8082/settings/connectors`, read through the page's own API (`/api/admin/connector-catalog`, `/api/connectors`, `/api/admin/mcp-servers`) with a one-time `qm admin-login` session. The page was not viewed in a browser, because no browser tool is installed on the Mac and installing one was not asked for. The sign-in link and session were never printed and the session file was deleted.
+- One network test: a throwaway web server bound to the Mac's own `127.0.0.1:18787`, fetched from inside the core container at `http://host.docker.internal:18787`, then stopped.
+- Google's own documentation (pages listed under "Sources" below).
+
+### QM's Google connector: what it does
+
+| Question | Answer | Where it was verified |
+|---|---|---|
+| Does it reach Gmail? | Yes. One "Google" connector covers Gmail, Calendar, Drive, Sheets, Docs, Slides and Tasks. | `src/connectors/oauth.ts` lines 244-292; Connectors page data (`configured: false`, `connected: false`) |
+| Can it search and read threads and create drafts? | Yes. QM's built-in `google-workspace` skill runs a helper (`gmail.py`) with `search`, `read`, `thread`, `draft`, `reply` and `update-draft`. | `/app/skills-seed/google-workspace/SKILL.md` |
+| Can sending be left out? | **No.** The permissions are fixed in code: `gmail.modify` (read, compose and **send**), plus full `calendar`, `drive`, `spreadsheets` and `tasks`. There is no setting to narrow them. The same skill also has `send-draft`, and QM's inbox loop sends with Gmail's `messages/send`. Only written instructions and approval prompts stop a send, not code. | `oauth.ts` 255-263; `google-workspace/SKILL.md` ("send-draft"); `src/loops/sources/gmail.ts` line 119 |
+| Can it be limited to one label? | **No.** The agent gets the whole mailbox. QM's built-in Email inbox loop always searches `in:inbox -from:me`, the whole inbox. | `src/loops/verdict/discover.ts` line 84 |
+| Where does the Google key go? | Into the agent's own computer, as `$VAULT_TOKEN_GMAIL_GOOGLEAPIS_COM`, which the agent's commands use directly. | `google-workspace/SKILL.md` |
+| Where do drafts live? | The skill saves real Gmail drafts. The inbox loop keeps its drafts inside QM and sends from QM's inbox screen when Amen presses Send. | `SKILL.md`; `src/loops/inbox-loop.ts` lines 30-67 |
+| Does its Google sign-in work at localhost? | Probably yes. QM's return address here is `http://localhost:8082/v1/connectors/oauth/google/callback` (from `PUBLIC_WEB_URL`), and Google allows plain `http://localhost` return addresses. Not tested end to end, because that needs a Google sign-in app. | `src/api/routes/connectors.ts` lines 290-302; core env `PUBLIC_WEB_URL=http://localhost:8082`; Google web-server OAuth page |
+| Does it work on this local copy today? | Only partly. The Gmail skill runs on the agent's own computer, which does not start on this Mac (see "Open items from the local copy", item 1). The inbox loop runs inside core, but it reads the whole inbox. | Phase 1 findings |
+
+### A small MCP tool server on this Mac: what QM supports
+
+| Question | Answer | Where it was verified |
+|---|---|---|
+| Can QM use an MCP tool server? | Yes. An administrator adds it on the Admin page (or `PUT /v1/admin/mcp-servers/:id`) by web address, over MCP's standard "Streamable HTTP" connection. QM's core calls it, not the agent's computer, so it works without the agent's computer. | `src/mcp/mcp-client.ts` (StreamableHTTPClientTransport); `src/api/routes/admin/mcp-servers.ts`; `/api/admin/mcp-servers` shows none added today |
+| Can it be protected? | Yes. QM can send a fixed password ("bearer") with every call. Each server has a `readOnly` flag and an approval rule: `all` (every call waits for Amen's approval), `annotations` (calls marked destructive wait) or `none`. | `src/mcp/mcp-server-store.ts`; `src/mcp/mcp-tool-service.ts` lines 33-40 |
+| Can QM reach a server on this Mac? | Yes, with one setting. The network path works: the test server on the Mac's `127.0.0.1` answered from inside core at `host.docker.internal` (`192.168.65.254`). QM itself refuses private addresses unless the exact origin is listed in `PRIVATE_NETWORK_ALLOWED_ORIGINS`, which would go in `env.core` in `deployment-local/qm.config.jsonc`. That address is not on QM's "never allowed" list, and the QM CLI does not reserve the setting. The full QM-to-tool-server path was not tested, because that changes the config. | Network test; `src/util/network.ts` lines 6-60 and 177-196; CLI `config.js` |
+
+### Google facts that apply to both routes (Google's own pages, read 29 Nov 2026)
+
+- Both routes need a free Google Cloud project with an OAuth sign-in app, and a one-time connection to amen.mashariki@gmail.com.
+- **No Gmail permission allows drafts without sending.** `gmail.compose` is "Manage drafts and send emails"; `gmail.modify` is "Read, compose, and send emails". So with either route, the key Google issues could send. With the tool server, "never sends" is a fact of its code, and the key stays in the tool server's private file, not on the agent's computer.
+- For a personal account, the sign-in app stays in "Testing" (up to 100 test users). In Testing, a Gmail connection **expires after 7 days**, so Amen reconnects about once a week. Google shows an "unverified app" warning.
+- Google says app passwords "aren't recommended". The Gmail IMAP page mentions only OAuth sign-in, so an app-password route was not verified and is not recommended.
+
+### What could not be verified
+
+1. A real Google sign-in at localhost, for either route (needs a Google Cloud sign-in app; not allowed in this session).
+2. QM calling a tool server end to end, including how the approval card looks under Strict (needs a config change and a tool server).
+3. The Admin Connectors page as it looks on screen. Its data was read through its API instead.
+4. Whether the local copy's security posture is set to Strict. It was not checked, and Phase 1 did not set it.
+
+### Why the tool server
+
+1. **Label-only reading is enforced by the code.** The tool only lists threads under the one family label. QM's connector gives the agent the whole mailbox.
+2. **No send function exists.** QM's connector has a send command and an inbox screen that sends.
+3. **The Google key never reaches the agent.** The tool server holds it; QM only sees the tool's three answers. With the connector, the key sits on the agent's computer.
+4. **It works on this Mac today.** QM's core calls the tool directly, so it does not need the agent's computer, which does not start here.
+5. **Smaller permissions.** It needs only `gmail.readonly` and `gmail.compose`, not full Drive, Calendar, Sheets and Tasks.
+
+Costs of this choice: one more small program to build, keep running on the Mac and test; the weekly Google reconnect still applies; and `gmail.compose` technically allows sending, so the key must stay in the tool server's private `.env`.
+
+### Proposed shape (not built)
+
+- `gmail-tool/`: a small Node program (Node 26 is already on the Mac) using the official MCP SDK, listening only on `127.0.0.1`, requiring a password from QM.
+  - Tools: `list_labeled_threads`, `read_thread` (refuses threads without the family label) and `save_draft` (creates a reply draft in the thread; no To/Cc changes to family addresses; marked as a write so it waits for Amen's approval).
+  - No code path calls Gmail's send endpoints, and a test checks that.
+- QM side: register it as an MCP server with approval `all` to start, and add `PRIVATE_NETWORK_ALLOWED_ORIGINS` in `deployment-local/qm.config.jsonc`.
+- Google side (needs Amen's yes first): a free Google Cloud project, a "Desktop app" OAuth client (Google's suggested type for local tools), consent screen External/Testing with only amen.mashariki@gmail.com as test user, and scopes `gmail.readonly` and `gmail.compose`.
+- Test first against a test label, as the plan says, before the real family label.
+
+### Not done in this session
+
+- The plan also lists `docs/PLAN-2026-11-29.md` (a copy of the approved plan) and an `AGENTS.md` update for Phase A. Not done; waiting for Amen to approve the plan and route.
+- `AGENTS.md` still says "Connectors: None. No email, Drive or Slack connections." The new plan changes that rule, so `AGENTS.md` must be updated before anything is connected.
+
+### Sources
+
+- https://developers.google.com/identity/protocols/oauth2/web-server (localhost return addresses)
+- https://developers.google.com/identity/protocols/oauth2 (7-day expiry in Testing)
+- https://developers.google.com/workspace/gmail/api/auth/scopes (Gmail permissions)
+- https://support.google.com/cloud/answer/15549945 (test users, unverified-app warning)
+- https://support.google.com/accounts/answer/185833 (app passwords)
+- https://developers.google.com/workspace/gmail/imap/imap-smtp (IMAP sign-in)
 
 ## Done
 
@@ -83,7 +166,8 @@ Sources: https://docs.fly.io/about/pricing, https://fly.io/pricing-update/ (effe
 
 ## Waiting on Amen
 
-1. Whether to start Phase 2 (the three skills) on the local copy now, or first deploy to Fly. Where to run the Fly deploy (options above) is still open.
+0. **Phase A:** pick the Gmail route (recommended: the `gmail-tool/` server), then a yes before a Google Cloud project and sign-in app are created and before amen.mashariki@gmail.com is connected.
+1. (Older, from the first plan.) Whether to start Phase 2 (the three skills) on the local copy now, or first deploy to Fly. Where to run the Fly deploy (options above) is still open.
 2. His yes on the Fly.io cost above, before anything is created.
 3. The Anthropic Console workspace, API key and $150 monthly spend limit (steps to follow).
 
